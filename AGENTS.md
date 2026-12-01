@@ -1,111 +1,56 @@
 # AGENTS.md — Bangladesh Railway Ticket Booking System
 
-## Project Context
+Last verified: 2026-12-01. Re-check before relying on the current-state claims below.
 
-- **Project**: Bangladesh Railway Ticket Booking System
-- **Purpose**: Professional portfolio project demonstrating realistic production-level engineering practices.
-- **Domain inspiration**: Bangladesh Railway (ticket search, booking, accounts, payments). This is a portfolio system, not an official Bangladesh Railway product.
-- **Complexity target**: Simple to medium MVP, engineered with production-minded discipline.
+## Repo state
 
-## Core Priorities
+- Documentation-only repository: root has `AGENTS.md`, `ROADMAP.md`, and `docs/`; there is no package manifest, lockfile, source tree, test runner, formatter, linter, build config, CI, or repo-local OpenCode config.
+- No other instruction files exist (`CLAUDE.md`, `.cursorrules`, `.cursor/`, `copilot-instructions.md`, `.opencode/`).
+- Global OpenCode config only sets `shell: powershell`; do not assume project-specific agents, commands, skills, or plugins.
+- `docs/README.md` is the documentation index; `ROADMAP.md` is the stage-gate authority.
+- `ROADMAP.md` lists planned `docs/requirements/MVP_SCOPE.md` and `DOMAIN_MODEL.md`; neither exists yet.
+- No UI/UX specification exists (`VG-002`); treat frontend details as provisional until approved or explicitly deferred.
 
-All design and implementation decisions must prioritize:
+## Read order
 
-1. **Security** — secure defaults, least privilege, input validation, protection of user/payment data, auditability where appropriate.
-2. **Booking accuracy** — no double-booking, correct seat inventory accounting, consistent booking state.
-3. **Concurrency safety** — safe handling of simultaneous booking/payment attempts; transactional integrity for inventory changes.
-4. **Maintainability** — clear boundaries, readable code, documented decisions, testability.
-5. **Scalability** — design choices should not block reasonable growth; avoid premature complexity but preserve clean evolution paths.
+1. `AGENTS.md`, `ROADMAP.md`, `docs/README.md`.
+2. `docs/requirements/OPEN_QUESTIONS.md` — status and IDs for `MVP-*`, `REQ-*`, `DB-OPEN-*`, `API-OPEN-*`, `VAL-OPEN-*`, `PLAN-OPEN-*`.
+3. `docs/04-architecture/ARCHITECTURE-DECISIONS.md` — accepted vs proposed ADR status.
+4. `docs/10-validation/ACCEPTANCE-CRITERIA.md` and `REQUIREMENT-TRACEABILITY.md` — candidate baselines only.
+5. `docs/11-planning/` — epics, backlog, tasks, sprints, and milestones; drafts only.
 
-## MVP Scope (User-Confirmed)
+When code/config appears, prefer manifests, scripts, CI, and entrypoints over prose. If docs conflict with executable sources, trust the executable source and update docs or this file only after verification.
 
-The following scope has been confirmed by the project owner and should be treated as current MVP intent:
+## Confirmed MVP intent
 
-- **Core features**: Search, book, accounts, payments.
-- **User roles**: Passenger, Operator, Admin.
-- **Inventory model**: Max 100 seats per train/schedule; no seat class.
-- **Ticket limit**: No per-person ticket limit per train (simplicity constraint).
-- **Out of scope for MVP**: Cancellation, refund, waitlist.
-- **Email integration**: Included (specific email events/types to be confirmed).
-- **Deployment preference**: Simple Vercel deployment (preference only; final deployment architecture requires trade-off review and ADR).
-- **Overall simplicity**: Keep the project simple to medium.
+- Search, book, accounts, payments; roles Passenger, Operator, Admin.
+- Max 100 seats per approved inventory unit; no seat class; no per-person ticket limit.
+- No cancellation, refund, waitlist, or hold/expiry in MVP.
+- Email integration is in scope; exact events and provider are unknown.
+- Accepted directions: MongoDB Atlas, separate client/server Vercel deployment, Better Auth with server-side RBAC, shadcn/ui, direct availability-based purchase with immediate payment.
+- Exact server runtime, CORS/cookie strategy, DB pooling, payment provider, booking lifecycle states, and idempotency mechanics are not approved.
+- Anything not confirmed above remains unknown until recorded as `Confirmed` in `docs/requirements/OPEN_QUESTIONS.md`.
 
-> **Note**: Any detail not explicitly confirmed above is unknown and must be recorded in `docs/requirements/OPEN_QUESTIONS.md`, not assumed.
+## Hard gates
 
-## Unknown Requirements Policy
+- Explicit owner approval is required before stage transitions, major technical decisions, scope changes, scaffolding/code, package installs, external integrations, or destructive operations.
+- Stage 4 “Project Scaffold & Tooling” is `Not Started`; do not scaffold or install packages without approval.
+- No controlled approved requirement/test baseline exists (`VG-001`, `VAL-OPEN-001`); validation artifacts are not release-approved.
+- Planning artifacts are candidate baselines until `PLAN-OPEN-002` is resolved.
+- Do not implement SSLCommerz until `REQ-003`, `REQ-012`, and `ADR-ARCH-005` are updated and approved; `risk_level = 1` must never auto-confirm.
+- Do not implement holds, cancellation, refund, waitlist, physical seat assignment, or segment-aware claims; all are future-only pending scope decisions.
 
-- **Never invent business requirements.** If a requirement is unclear, missing, or ambiguous, record it in `docs/requirements/OPEN_QUESTIONS.md`.
-- **Do not silently assume.** Assumptions that affect behavior, security, data model, or user experience must be surfaced for approval.
-- **Confirmed vs. proposed**: Clearly label requirements as `Confirmed`, `Proposed`, or `Unknown`.
-- **Change control**: When unknowns are resolved, update requirements docs and note the decision/date.
+## Working rules
 
-## Engineering Standards
+- Record unknowns in `docs/requirements/OPEN_QUESTIONS.md` instead of guessing; include decision ID and date when a decision changes.
+- Major decisions require an ADR in `docs/04-architecture/ARCHITECTURE-DECISIONS.md` or `docs/decisions/` before implementation.
+- Booking/payment changes must preserve: availability never negative, booked seats never exceed capacity, critical transitions atomic, no duplicate booking/payment effects, and no confirmed booking without an approved successful payment outcome.
+- Enforce authorization, ownership, roles, amounts, and payment-callback trust server-side; never trust client-supplied privileged fields.
+- Critical planning blockers: `TASK-034`, `TASK-045`, `TASK-049`, `TASK-055`, `TASK-062`, `TASK-072`, `TASK-085`.
+- Keep secrets out of source and config; use environment substitution when integrations are approved.
+- Keep status labels explicit: `Confirmed`, `Proposed`, `Unknown`, `Deferred`, `Draft`, `Superseded`.
 
-### General
-- Prefer simple, explicit solutions over clever abstractions.
-- Keep changes consistent with existing project structure, naming, and patterns.
-- Design for clear module boundaries and separation of concerns.
-- Avoid premature optimization; measure and justify performance/scalability work.
+## Commands
 
-### Security
-- Validate and sanitize all external input at boundaries.
-- Use secure defaults for authentication, sessions/tokens, cookies, headers, and secrets.
-- Never commit secrets, credentials, or sensitive personal data.
-- Apply least privilege for roles, API access, and infrastructure permissions.
-- Treat payment and account flows as high-risk; document threat considerations.
-
-### Data & Booking Integrity
-- Model seat inventory and booking state explicitly.
-- All booking/payment state transitions must be atomic where required.
-- Protect against double-booking, lost updates, and inconsistent payment/booking states.
-- Define invariants (e.g., available seats never negative, booked seats never exceed capacity) before implementation.
-
-### Code Quality
-- Write readable, self-explanatory code; comments explain "why", not obvious "what".
-- Handle errors explicitly; no silent failures in critical flows.
-- Add tests for critical business rules, especially booking, payments, and authorization.
-- Keep dependencies minimal and justified.
-
-### Documentation
-- Documentation is a first-class deliverable, not an afterthought.
-- Major technical decisions require ADRs in `docs/decisions/`.
-- Architecture, requirements, and operational notes live in `docs/`.
-- Keep `ROADMAP.md` updated as stages progress.
-
-## Documentation Rules
-
-- **Location**: All project documentation lives under `docs/`, except root-level `AGENTS.md` and `ROADMAP.md`.
-- **Requirements**: `docs/requirements/` — scope, open questions, domain rules, user stories/use cases as they are confirmed.
-- **Architecture**: `docs/architecture/` — system context, boundaries, data flow, quality attribute decisions.
-- **Decisions**: `docs/decisions/` — ADRs for significant technical/business-impacting decisions.
-- **Format**: Markdown, clear headings, date/context where useful, and explicit status labels.
-- **Traceability**: Link decisions and architecture notes to requirements/open questions when relevant.
-- **No fabrication**: Documentation must reflect confirmed facts or clearly marked unknowns/proposals.
-
-## AI Workflow
-
-When working in this repository, AI assistants/agents must:
-
-1. **Inspect first** — understand the workspace, existing files, and current roadmap stage before acting.
-2. **Plan incrementally** — propose small, reviewable steps; avoid large unapproved leaps.
-3. **Explain trade-offs** — major technical decisions require options, pros/cons, risks, and a recommendation.
-4. **Record unknowns** — add unclear requirements to `docs/requirements/OPEN_QUESTIONS.md` instead of guessing.
-5. **Protect critical qualities** — evaluate changes against security, booking accuracy, concurrency safety, maintainability, and scalability.
-6. **No premature implementation** — do not install packages or write application code before the appropriate approved stage.
-7. **Document changes** — update relevant docs/roadmap when decisions or scope change.
-8. **Summarize work** — report what changed, what was created, risks/open questions, and the recommended next stage.
-
-## Approval Requirements
-
-The following require explicit project-owner approval before proceeding:
-
-- **Stage transitions** — moving from one roadmap stage to the next.
-- **Major technical decisions** — language/framework, database, auth strategy, payment integration, deployment architecture, messaging/queues, major libraries/infrastructure.
-- **Scope changes** — adding/removing MVP features, changing role capabilities, or altering confirmed constraints.
-- **Application scaffolding/code** — installing packages, generating project skeletons, or writing production application code.
-- **Destructive actions** — deleting/overwriting user work, force operations, or irreversible changes.
-- **External integrations** — real payment providers, email providers, third-party APIs, or deployment credentials.
-
-## Decision Log
-
-Significant decisions will be recorded as Architecture Decision Records (ADRs) in `docs/decisions/`. See `docs/decisions/README.md` for the template and index.
+- None are currently executable; no root manifest, scripts, lockfile, test runner, formatter, linter, or CI config exists.
+- Do not claim `npm`, `pnpm`, `bun`, `test`, `lint`, or `typecheck` commands until a manifest/script is added and verified.

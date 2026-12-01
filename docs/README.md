@@ -29,8 +29,23 @@ docs/
     SYSTEM-ARCHITECTURE.md      # Proposed system architecture and module boundaries
     ARCHITECTURE-DECISIONS.md   # ADRs, options, trade-offs, approval checklist
   05-database/
-    DATABASE-DESIGN.md          # Logical DB design, constraints, transactions, validation
-    ERD.md                      # Logical ERD and conditional entities
+    DATABASE-DESIGN.md          # MongoDB collections, BSON types, validation, relationships
+    ERD.md                      # MongoDB ERD, journey segments, future-only entities
+    INDEXING-STRATEGY.md        # Compound indexes, unique constraints, sharding caveats
+    TRANSACTION-STRATEGY.md     # Atomic writes, transaction boundaries, rollback, idempotency
+  06-api/
+    API-SPECIFICATION.md        # REST contracts, authorization, validation, errors, idempotency
+    OPENAPI.yaml                # Machine-readable OpenAPI 3.0 contract
+  10-validation/
+    USE-CASE-VALIDATION.md      # MVP use-case validation and gap register
+    ACCEPTANCE-CRITERIA.md      # Gherkin acceptance criteria and test scenario IDs
+    REQUIREMENT-TRACEABILITY.md # Requirement → use case → criteria → test scenario matrix
+  11-planning/
+    EPICS.md                    # Epic decomposition, requirement/use-case mapping, MoSCoW
+    PRODUCT-BACKLOG.md          # PBS stories, dependencies, points, Definition of Ready/Done
+    TASK-BREAKDOWN.md           # FE/BE/DB/INT/QA/DOC tasks, subtasks, critical path, risks
+    SPRINT-PLAN.md              # Capacity-neutral sprint boundaries, goals, and exit criteria
+    DELIVERY-ROADMAP.md         # Milestones, measurable criteria, lanes, and risk gates
   decisions/
     README.md                   # ADR index and template
   requirements/
@@ -59,6 +74,9 @@ docs/
 | Architecture overviews/diagrams | `docs/architecture/`, `docs/04-architecture/` | System boundaries, data flow, quality attributes, deployment |
 | Architecture Decision Records (ADRs) | `docs/04-architecture/ARCHITECTURE-DECISIONS.md`, `docs/decisions/` | ADRs with options/trade-offs and ADR template/index |
 | Database design/ERD | `docs/05-database/` | Logical data model, constraints, indexes, transactions, ERD diagrams |
+| REST API contracts | `docs/06-api/` | Human-readable specification plus machine-readable OpenAPI document |
+| Validation, acceptance criteria, traceability | `docs/10-validation/` | Draft validation deliverables; must not be treated as an approved test baseline until gap register is signed off |
+| Epics, backlog, tasks, sprints, roadmap | `docs/11-planning/` | Draft planning deliverables; not execution commitments until approved and capacity is known |
 | Operational/runbook notes | `docs/` or `docs/architecture/` | Add when deployment/ops stage begins |
 
 ## Status Labels

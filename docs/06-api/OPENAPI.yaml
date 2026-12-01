@@ -1,0 +1,3329 @@
+openapi: 3.0.3
+
+info:
+  title: Bangladesh Railway Ticket Booking System API
+  version: 0.1.0-draft
+  description: |
+    Machine-readable REST contract for the separate TypeScript API deployed on Vercel.
+
+    Status labels are recorded with the `x-scope-status` extension. Contracts marked
+    `Future`, `Conditional`, or `Blocked` must not be implemented without owner approval.
+    See `docs/06-api/API-SPECIFICATION.md` for response conventions, idempotency,
+    concurrent reservation behavior, SSLCommerz verification, and ownership rules.
+
+    All JSON responses use a consistent envelope:
+    - success: `{ "success": true, "data": ..., "meta": ... }`
+    - failure: `{ "success": false, "error": { ... } }`
+
+    SSLCommerz IPN is `application/x-www-form-urlencoded` and returns `text/plain`.
+  contact:
+    name: Project Owner
+  license:
+    name: Private portfolio project
+
+servers:
+  - url: https://{serverHost}/api/v1
+    description: Separate server API deployment on Vercel
+    variables:
+      serverHost:
+        default: api.example.test
+        description: Hostname of the deployed server API
+
+security: []
+
+tags:
+  - name: Auth
+    description: Better Auth-backed authentication contracts
+  - name: Users
+    description: Current-user profile
+  - name: Catalog
+    description: Stations, trains, and routes
+  - name: Schedules
+    description: Schedule catalog and operational views
+  - name: Search
+    description: Train search and seat availability
+  - name: Holds
+    description: Future temporary seat holds; not MVP
+  - name: Bookings
+    description: Booking creation and reads
+  - name: Payments
+    description: Payment attempts and SSLCommerz checkout
+  - name: SSLCommerz
+    description: Provider callbacks and browser return endpoints
+  - name: Admin
+    description: Proposed operational/admin endpoints
+
+paths:
+  /auth/register:
+    post:
+      tags: [Auth]
+      operationId: registerPassenger
+      summary: Register a passenger account
+      description: Better Auth may own this route; the public contract remains server-controlled. Client-supplied role is rejected.
+      x-scope-status: Blocked - REQ-004 and REQ-014
+      x-authorization: Public
+      x-validation: Valid email; password policy pending REQ-004; no role/status field accepted
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Account created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '200':
+          description: Account created and session established, if approved by REQ-004
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      operationId: login
+      summary: Authenticate and establish a Better Auth session
+      x-scope-status: Blocked - REQ-004 and REQ-014
+      x-authorization: Public
+      x-validation: Valid email/password; generic failure message; CSRF configuration pending REQ-014
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Authenticated
+          headers:
+            Set-Cookie:
+              description: Secure Better Auth session cookie
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      operationId: logout
+      summary: Invalidate the active session
+      x-scope-status: Blocked - REQ-004 and REQ-014
+      x-authorization: Session
+      x-validation: Valid session and CSRF token for cookie-authenticated mutation
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfTokenHeader'
+      responses:
+        '204':
+          description: Session invalidated; no body
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /auth/session:
+    get:
+      tags: [Auth]
+      operationId: getCurrentSession
+      summary: Get current session identity
+      x-scope-status: Blocked - REQ-004 and REQ-014
+      x-authorization: Public or Session
+      x-validation: None beyond safe headers
+      security: []
+      responses:
+        '200':
+          description: Current session or anonymous-safe null
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionNullableResponse'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /auth/password/forgot:
+    post:
+      tags: [Auth]
+      operationId: forgotPassword
+      summary: Request a password reset email
+      x-scope-status: Blocked - REQ-004 and REQ-011
+      x-authorization: Public
+      x-validation: Valid email format; response must be generic to avoid account enumeration
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ForgotPasswordRequest'
+      responses:
+        '202':
+          description: Request accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OkResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          $ref: '#/components/responses/UpstreamUnavailable'
+
+  /auth/password/reset:
+    post:
+      tags: [Auth]
+      operationId: resetPassword
+      summary: Complete a password reset
+      x-scope-status: Blocked - REQ-004
+      x-authorization: Public
+      x-validation: Valid unexpired token; password policy pending REQ-004
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResetPasswordRequest'
+      responses:
+        '200':
+          description: Password reset
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OkResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /users/me:
+    get:
+      tags: [Users]
+      operationId: getMyProfile
+      summary: Get own profile
+      x-scope-status: Blocked detail - REQ-004 and REQ-010
+      x-authorization: Session
+      x-validation: Valid session
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Own profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      tags: [Users]
+      operationId: updateMyProfile
+      summary: Update own profile
+      x-scope-status: Blocked detail - REQ-004 and REQ-010
+      x-authorization: Session
+      x-validation: Only approved profile fields; role/status/email verification cannot be set here
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfTokenHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProfileRequest'
+      responses:
+        '200':
+          description: Updated profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /stations:
+    get:
+      tags: [Catalog]
+      operationId: listStations
+      summary: List stations
+      x-scope-status: Proposed
+      x-authorization: Public or Staff; final visibility pending REQ-001/REQ-006
+      x-validation: Pagination rules; active boolean; q max length
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - $ref: '#/components/parameters/SortParam'
+        - name: q
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+        - name: code
+          in: query
+          schema:
+            type: string
+            maxLength: 50
+        - name: active
+          in: query
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: Paginated stations
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StationListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [Catalog]
+      operationId: createStation
+      summary: Create a station
+      x-scope-status: Blocked - REQ-006 and REQ-007
+      x-authorization: Operator or Admin
+      x-validation: Required name/code; unique code; no official code claim
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfTokenHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StationCreateRequest'
+      responses:
+        '201':
+          description: Station created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /stations/{stationId}:
+    parameters:
+      - $ref: '#/components/parameters/StationIdPath'
+    get:
+      tags: [Catalog]
+      operationId: getStation
+      summary: Get station detail
+      x-scope-status: Proposed
+      x-authorization: Public or Staff
+      x-validation: Valid ObjectId
+      security: []
+      responses:
+        '200':
+          description: Station
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      tags: [Catalog]
+      operationId: updateStation
+      summary: Update a station
+      x-scope-status: Blocked - REQ-006 and REQ-007
+      x-authorization: Operator or Admin
+      x-validation: Valid ObjectId; at least one field; unique code
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfTokenHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StationUpdateRequest'
+      responses:
+        '200':
+          description: Updated station
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /trains:
+    get:
+      tags: [Catalog]
+      operationId: listTrains
+      summary: List trains
+      x-scope-status: Proposed
+      x-authorization: Public or Staff
+      x-validation: Pagination rules
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [number, '-number', name, createdAt, '-createdAt']
+            default: number
+        - name: q
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+        - name: number
+          in: query
+          schema:
+            type: string
+            maxLength: 50
+        - name: active
+          in: query
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: Paginated trains
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrainListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [Catalog]
+      operationId: createTrain
+      summary: Create a train
+      x-scope-status: Blocked - REQ-006 and REQ-007
+      x-authorization: Operator or Admin
+      x-validation: Unique train number; demo/approved identifier only
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfTokenHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TrainCreateRequest'
+      responses:
+        '201':
+          description: Train created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrainResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /trains/{trainId}:
+    parameters:
+      - $ref: '#/components/parameters/TrainIdPath'
+    get:
+      tags: [Catalog]
+      operationId: getTrain
+      summary: Get train detail
+      x-scope-status: Proposed
+      x-authorization: Public or Staff
+      x-validation: Valid ObjectId
+      security: []
+      responses:
+        '200':
+          description: Train
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrainResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      tags: [Catalog]
+      operationId: updateTrain
+      summary: Update a train
+      x-scope-status: Blocked - REQ-006 and REQ-007
+      x-authorization: Operator or Admin
+      x-validation: Valid ObjectId; unique number; schedule-change implications pending BR-EDGE-002
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfTokenHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TrainUpdateRequest'
+      responses:
+        '200':
+          description: Updated train
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrainResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /routes:
+    get:
+      tags: [Catalog]
+      operationId: listRoutes
+      summary: List routes
+      x-scope-status: Proposed
+      x-authorization: Public or Staff
+      x-validation: Pagination rules; station ID filters must be valid ObjectIds
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [code, '-code', createdAt, '-createdAt']
+            default: code
+        - name: code
+          in: query
+          schema:
+            type: string
+            maxLength: 50
+        - name: originStationId
+          in: query
+          schema:
+            $ref: '#/components/schemas/ObjectId'
+        - name: destinationStationId
+          in: query
+          schema:
+            $ref: '#/components/schemas/ObjectId'
+        - name: active
+          in: query
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: Paginated routes
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RouteListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [Catalog]
+      operationId: createRoute
+      summary: Create a route
+      x-scope-status: Blocked - REQ-006 and REQ-007
+      x-authorization: Operator or Admin
+      x-validation: Unique code; ordered stops; first/last match origin/destination
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfTokenHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RouteCreateRequest'
+      responses:
+        '201':
+          description: Route created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RouteResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /routes/{routeId}:
+    parameters:
+      - $ref: '#/components/parameters/RouteIdPath'
+    get:
+      tags: [Catalog]
+      operationId: getRoute
+      summary: Get route detail
+      x-scope-status: Proposed
+      x-authorization: Public or Staff
+      x-validation: Valid ObjectId
+      security: []
+      responses:
+        '200':
+          description: Route
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RouteResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      tags: [Catalog]
+      operationId: updateRoute
+      summary: Update a route
+      x-scope-status: Blocked - REQ-006, REQ-007, BR-EDGE-002
+      x-authorization: Operator or Admin
+      x-validation: Ordered stops; editing after bookings exist is unresolved
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfTokenHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RouteUpdateRequest'
+      responses:
+        '200':
+          description: Updated route
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RouteResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /schedules:
+    get:
+      tags: [Schedules]
+      operationId: listSchedules
+      summary: List schedules
+      x-scope-status: Blocked detail - REQ-007 and REQ-018
+      x-authorization: Public or Staff
+      x-validation: Valid IDs; time range ordering; status enum
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [departureAtUtc, '-departureAtUtc', serviceDate, createdAt, '-createdAt']
+            default: departureAtUtc
+        - name: trainId
+          in: query
+          schema:
+            $ref: '#/components/schemas/ObjectId'
+        - name: routeId
+          in: query
+          schema:
+            $ref: '#/components/schemas/ObjectId'
+        - name: serviceDate
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: departureAfter
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: departureBefore
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/ScheduleStatus'
+      responses:
+        '200':
+          description: Paginated schedules
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScheduleListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [Schedules]
+      operationId: createSchedule
+      summary: Create a schedule
+      x-scope-status: Blocked - REQ-006, REQ-007, REQ-008, REQ-018
+      x-authorization: Operator or Admin
+      x-validation: Capacity 100 unless approved; unique train/date/departure; stop consistency
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfTokenHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScheduleCreateRequest'
+      responses:
+        '201':
+          description: Schedule created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScheduleResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /schedules/{scheduleId}:
+    parameters:
+      - $ref: '#/components/parameters/ScheduleIdPath'
+    get:
+      tags: [Schedules]
+      operationId: getSchedule
+      summary: Get schedule detail
+      x-scope-status: Blocked detail - REQ-018
+      x-authorization: Public or Staff
+      x-validation: Valid ObjectId
+      security: []
+      responses:
+        '200':
+          description: Schedule
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScheduleResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      tags: [Schedules]
+      operationId: updateSchedule
+      summary: Update a schedule
+      x-scope-status: Blocked - REQ-006, REQ-018, BR-EDGE-002
+      x-authorization: Operator or Admin
+      x-validation: No silent changes to schedules with existing bookings; transitions blocked by REQ-012
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfTokenHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScheduleUpdateRequest'
+      responses:
+        '200':
+          description: Updated schedule
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScheduleResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /search/schedules:
+    get:
+      tags: [Search]
+      operationId: searchSchedules
+      summary: Search schedules with current availability
+      x-scope-status: Blocked - REQ-001, REQ-007, REQ-018
+      x-authorization: Public or Session
+      x-validation: Valid/different station IDs; required service date; valid route direction and stops; no seat-class filter
+      security: []
+      parameters:
+        - name: originStationId
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/ObjectId'
+        - name: destinationStationId
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/ObjectId'
+        - name: serviceDate
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: trainId
+          in: query
+          schema:
+            $ref: '#/components/schemas/ObjectId'
+        - name: departureAfter
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: departureBefore
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [departureAtUtc, '-departureAtUtc', availableCount, '-availableCount']
+            default: departureAtUtc
+      responses:
+        '200':
+          description: Paginated search results; availability is advisory, not reserved
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /schedules/{scheduleId}/availability:
+    get:
+      tags: [Search]
+      operationId: getAvailability
+      summary: Get current authoritative availability for a schedule
+      x-scope-status: Blocked - REQ-008, REQ-010, REQ-018
+      x-authorization: Public or Session
+      x-validation: Valid ObjectId; valid schedule stops; toStopSequence greater than fromStopSequence
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/ScheduleIdPath'
+        - name: fromStopSequence
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+        - name: toStopSequence
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Current availability; not a reservation
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AvailabilityResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /holds:
+    get:
+      tags: [Holds]
+      operationId: listHolds
+      summary: List holds
+      x-scope-status: Future - blocked by MVP-011 and ADR-ARCH-009
+      x-authorization: Owner or Staff; staff scope pending REQ-006
+      x-validation: Passenger scope forced to own user; valid filters
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: state
+          in: query
+          schema:
+            $ref: '#/components/schemas/HoldState'
+        - name: inventoryUnitId
+          in: query
+          schema:
+            $ref: '#/components/schemas/ObjectId'
+        - name: createdAfter
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: createdBefore
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Paginated holds
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HoldListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [Holds]
+      operationId: createHold
+      summary: Create a temporary seat hold
+      x-scope-status: Future - blocked by MVP-011 and ADR-ARCH-009
+      x-authorization: Passenger or self
+      x-validation: Positive quantity; valid journey; client cannot set expiresAt; hold duration unknown
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfTokenHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HoldCreateRequest'
+      responses:
+        '201':
+          description: Hold created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HoldResponse'
+        '200':
+          description: Idempotent replay returns original hold
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HoldResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /holds/{holdId}:
+    parameters:
+      - $ref: '#/components/parameters/HoldIdPath'
+    get:
+      tags: [Holds]
+      operationId: getHold
+      summary: Get hold detail
+      x-scope-status: Future - blocked
+      x-authorization: Owner or Staff
+      x-validation: Valid ObjectId; ownership check
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Hold
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HoldResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /holds/{holdId}/confirm:
+    parameters:
+      - $ref: '#/components/parameters/HoldIdPath'
+    post:
+      tags: [Holds]
+      operationId: confirmHold
+      summary: Confirm an active hold into a booking
+      x-scope-status: Future - blocked
+      x-authorization: Passenger or self
+      x-validation: Hold active/unexpired; payment success required; claims transition once
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfTokenHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HoldConfirmRequest'
+      responses:
+        '200':
+          description: Hold confirmed; booking returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /holds/{holdId}/release:
+    parameters:
+      - $ref: '#/components/parameters/HoldIdPath'
+    post:
+      tags: [Holds]
+      operationId: releaseHold
+      summary: Release an active hold
+      x-scope-status: Future - blocked
+      x-authorization: Passenger or self
+      x-validation: Active hold only; duplicate release is idempotent
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfTokenHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReleaseRequest'
+      responses:
+        '200':
+          description: Released hold
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HoldResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /bookings:
+    get:
+      tags: [Bookings]
+      operationId: listBookings
+      summary: List bookings
+      x-scope-status: MVP direction - staff scope pending REQ-006
+      x-authorization: Owner or Staff
+      x-validation: Passenger scope forced to own user; staff userId filter pending REQ-006
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: state
+          in: query
+          schema:
+            $ref: '#/components/schemas/BookingState'
+        - name: scheduleId
+          in: query
+          schema:
+            $ref: '#/components/schemas/ObjectId'
+        - name: createdAfter
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: createdBefore
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Paginated bookings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [Bookings]
+      operationId: createBooking
+      summary: Create a booking from current availability
+      x-scope-status: MVP direction - details blocked by REQ-008, REQ-010, REQ-012, REQ-013
+      x-authorization: Passenger or self
+      x-validation: Positive quantity; passengers length equals quantity; valid journey; server calculates amount; no client role/state/amount/seat class
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfTokenHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BookingCreateRequest'
+      responses:
+        '201':
+          description: Booking created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingResponse'
+        '200':
+          description: Idempotent replay returns original booking
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /bookings/{bookingId}:
+    parameters:
+      - $ref: '#/components/parameters/BookingIdPath'
+    get:
+      tags: [Bookings]
+      operationId: getBooking
+      summary: Get booking detail
+      x-scope-status: MVP direction
+      x-authorization: Owner or Staff
+      x-validation: Valid ObjectId; ownership/staff check
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Booking
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /bookings/{bookingId}/cancellation:
+    parameters:
+      - $ref: '#/components/parameters/BookingIdPath'
+    post:
+      tags: [Bookings]
+      operationId: requestCancellation
+      summary: Request booking cancellation
+      x-scope-status: Future - blocked; cancellation is out of MVP
+      x-authorization: Owner or Staff approval pending REQ-006
+      x-validation: Approved cancellable state required; no refund calculation in this contract
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfTokenHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CancellationCreateRequest'
+      responses:
+        '202':
+          description: Cancellation request accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CancellationResponse'
+        '200':
+          description: Idempotent replay returns original cancellation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CancellationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    get:
+      tags: [Bookings]
+      operationId: getCancellation
+      summary: Get cancellation status
+      x-scope-status: Future - blocked
+      x-authorization: Owner or Staff
+      x-validation: Valid ObjectId; ownership/staff check
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Cancellation record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CancellationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /bookings/{bookingId}/checkout:
+    parameters:
+      - $ref: '#/components/parameters/BookingIdPath'
+    post:
+      tags: [Payments]
+      operationId: createSslCommerzCheckout
+      summary: Create an SSLCommerz checkout session
+      x-scope-status: Conditional - SSLCommerz not yet approved in ADR-ARCH-005
+      x-authorization: Passenger or self
+      x-validation: Booking owned/payable; amount matches booking; no active payment unless same idempotency key; provider amount limits
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfTokenHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CheckoutRequest'
+      responses:
+        '201':
+          description: Checkout session created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutResponse'
+        '200':
+          description: Idempotent replay returns original checkout session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          $ref: '#/components/responses/UpstreamUnavailable'
+
+  /bookings/{bookingId}/payments:
+    parameters:
+      - $ref: '#/components/parameters/BookingIdPath'
+    get:
+      tags: [Payments]
+      operationId: listBookingPayments
+      summary: List payment attempts for a booking
+      x-scope-status: Conditional
+      x-authorization: Owner or Staff
+      x-validation: Valid booking id; ownership/staff check
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/PaymentStatus'
+      responses:
+        '200':
+          description: Paginated payments
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /payments/{paymentId}:
+    parameters:
+      - $ref: '#/components/parameters/PaymentIdPath'
+    get:
+      tags: [Payments]
+      operationId: getPayment
+      summary: Get payment detail
+      x-scope-status: Conditional
+      x-authorization: Owner or Staff
+      x-validation: Valid ObjectId; ownership via booking; staff check
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Payment
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /webhooks/sslcommerz/ipn:
+    post:
+      tags: [SSLCommerz]
+      operationId: sslCommerzIpn
+      summary: Receive and verify SSLCommerz IPN
+      description: |
+        Verify `verify_sign` using the provider-documented algorithm, call the Order Validation API,
+        match `tran_id`/amount/currency, apply risk policy, and record a safe idempotent payment event.
+        Browser redirects are never authoritative.
+      x-scope-status: Conditional - blocked by REQ-003 and REQ-012
+      x-authorization: SSLCommerz server-to-server; no browser session
+      x-validation: Provider verification sequence in API-SPECIFICATION.md section 2.11
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SslCommerzIpnPayload'
+      responses:
+        '200':
+          description: Plain-text provider acknowledgment
+          content:
+            text/plain:
+              schema:
+                type: string
+                enum: [IPN_ACCEPTED, IPN_DUPLICATE, IPN_REJECTED]
+              example: IPN_ACCEPTED
+        '400':
+          description: Malformed or unverifiable callback
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: IPN_REJECTED
+        '500':
+          description: Transient upstream/database failure; provider may retry
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: IPN_RETRY
+
+  /payments/sslcommerz/success:
+    get:
+      tags: [SSLCommerz]
+      operationId: sslCommerzSuccessReturn
+      summary: Browser success return; non-authoritative
+      x-scope-status: Conditional
+      x-authorization: Public browser callback
+      x-validation: Unknown tran_id redirects with result=unknown; never confirms payment
+      security: []
+      parameters:
+        - name: tran_id
+          in: query
+          required: true
+          schema:
+            type: string
+            maxLength: 30
+        - name: val_id
+          in: query
+          schema:
+            type: string
+            maxLength: 50
+        - name: value_a
+          in: query
+          schema:
+            type: string
+            maxLength: 255
+      responses:
+        '302':
+          description: Redirect to configured client result URL
+          headers:
+            Location:
+              schema:
+                type: string
+                example: https://client.example.test/payment/result?paymentId=...&result=success
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /payments/sslcommerz/fail:
+    get:
+      tags: [SSLCommerz]
+      operationId: sslCommerzFailReturn
+      summary: Browser failure return; non-authoritative
+      x-scope-status: Conditional
+      x-authorization: Public browser callback
+      x-validation: Same as success return
+      security: []
+      parameters:
+        - name: tran_id
+          in: query
+          required: true
+          schema:
+            type: string
+            maxLength: 30
+        - name: value_a
+          in: query
+          schema:
+            type: string
+            maxLength: 255
+      responses:
+        '302':
+          description: Redirect to configured client result URL
+          headers:
+            Location:
+              schema:
+                type: string
+                example: https://client.example.test/payment/result?paymentId=...&result=failure
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /payments/sslcommerz/cancel:
+    get:
+      tags: [SSLCommerz]
+      operationId: sslCommerzCancelReturn
+      summary: Browser cancel return; non-authoritative
+      x-scope-status: Conditional
+      x-authorization: Public browser callback
+      x-validation: Same as success return
+      security: []
+      parameters:
+        - name: tran_id
+          in: query
+          required: true
+          schema:
+            type: string
+            maxLength: 30
+        - name: value_a
+          in: query
+          schema:
+            type: string
+            maxLength: 255
+      responses:
+        '302':
+          description: Redirect to configured client result URL
+          headers:
+            Location:
+              schema:
+                type: string
+                example: https://client.example.test/payment/result?paymentId=...&result=canceled
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /admin/users:
+    get:
+      tags: [Admin]
+      operationId: adminListUsers
+      summary: List users
+      x-scope-status: Proposed
+      x-authorization: Admin
+      x-validation: Role/status enums; no password/hash fields returned
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: role
+          in: query
+          schema:
+            $ref: '#/components/schemas/Role'
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [active, disabled]
+        - name: q
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+      responses:
+        '200':
+          description: Paginated users
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [Admin]
+      operationId: adminCreateUser
+      summary: Provision a user
+      x-scope-status: Blocked - REQ-005 and REQ-006
+      x-authorization: Admin
+      x-validation: Role enum; provisioning model pending REQ-005; no plaintext password in response
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfTokenHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminUserCreateRequest'
+      responses:
+        '201':
+          description: User provisioned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/users/{userId}:
+    parameters:
+      - $ref: '#/components/parameters/AuthUserIdPath'
+    get:
+      tags: [Admin]
+      operationId: adminGetUser
+      summary: Get user detail
+      x-scope-status: Proposed
+      x-authorization: Admin
+      x-validation: Valid adapter-defined user id
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: User
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      tags: [Admin]
+      operationId: adminUpdateUser
+      summary: Update user role/status
+      x-scope-status: Blocked - REQ-005 and REQ-006
+      x-authorization: Admin
+      x-validation: Self-demotion/self-disable policy pending REQ-006
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfTokenHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminUserUpdateRequest'
+      responses:
+        '200':
+          description: Updated user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/bookings:
+    get:
+      tags: [Admin]
+      operationId: adminListBookings
+      summary: Operational booking list
+      x-scope-status: Proposed
+      x-authorization: Operator or Admin
+      x-validation: Pagination; PII minimization; export behavior not defined
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: userId
+          in: query
+          schema:
+            type: string
+        - name: state
+          in: query
+          schema:
+            $ref: '#/components/schemas/BookingState'
+        - name: scheduleId
+          in: query
+          schema:
+            $ref: '#/components/schemas/ObjectId'
+      responses:
+        '200':
+          description: Paginated bookings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/payments:
+    get:
+      tags: [Admin]
+      operationId: adminListPayments
+      summary: Operational payment list
+      x-scope-status: Proposed
+      x-authorization: Operator or Admin
+      x-validation: No raw provider payload/card fields returned
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/PaymentStatus'
+        - name: bookingId
+          in: query
+          schema:
+            $ref: '#/components/schemas/ObjectId'
+        - name: methodType
+          in: query
+          schema:
+            type: string
+            maxLength: 50
+      responses:
+        '200':
+          description: Paginated payments
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/audit-events:
+    get:
+      tags: [Admin]
+      operationId: adminListAuditEvents
+      summary: List audit events
+      x-scope-status: Proposed - blocked by REQ-017 detail
+      x-authorization: Admin
+      x-validation: Safe metadata only; no secrets/PII
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: actorId
+          in: query
+          schema:
+            type: string
+        - name: entityType
+          in: query
+          schema:
+            type: string
+            maxLength: 50
+        - name: action
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+      responses:
+        '200':
+          description: Paginated audit events
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditEventListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/email-events:
+    get:
+      tags: [Admin]
+      operationId: adminListEmailEvents
+      summary: List email events
+      x-scope-status: Proposed - blocked by REQ-011 and REQ-017 detail
+      x-authorization: Admin
+      x-validation: Minimized recipient display; no email body exposure
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - name: eventType
+          in: query
+          schema:
+            type: string
+            maxLength: 50
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending, sent, failed, ignored]
+        - name: entityType
+          in: query
+          schema:
+            type: string
+            maxLength: 50
+      responses:
+        '200':
+          description: Paginated email events
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmailEventListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: better-auth.session_token
+      description: |
+        Better Auth session cookie. The exact cookie name, domain, SameSite setting, and CSRF
+        behavior depend on the approved Better Auth/Vercel configuration and REQ-014.
+
+  parameters:
+    CorrelationIdHeader:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: UUID v4 recommended; echoed in response meta/error.
+      schema:
+        type: string
+        format: uuid
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Stable key scoped by user/operation; 16-255 characters.
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 255
+    CsrfTokenHeader:
+      name: X-CSRF-Token
+      in: header
+      required: true
+      description: Proposed CSRF header for cookie-authenticated mutations; exact mechanism pending REQ-014.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 255
+    PageParam:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    LimitParam:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    SortParam:
+      name: sort
+      in: query
+      schema:
+        type: string
+        maxLength: 50
+        default: createdAt
+    StationIdPath:
+      name: stationId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/ObjectId'
+    TrainIdPath:
+      name: trainId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/ObjectId'
+    RouteIdPath:
+      name: routeId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/ObjectId'
+    ScheduleIdPath:
+      name: scheduleId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/ObjectId'
+    HoldIdPath:
+      name: holdId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/ObjectId'
+    BookingIdPath:
+      name: bookingId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/ObjectId'
+    PaymentIdPath:
+      name: paymentId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/ObjectId'
+    AuthUserIdPath:
+      name: userId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/AuthUserId'
+
+  responses:
+    BadRequest:
+      description: Validation or malformed request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unauthorized:
+      description: Missing or invalid session
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Forbidden:
+      description: Authenticated but unauthorized role or scope
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: Resource missing or not owned by caller
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Conflict:
+      description: Idempotency, capacity, state, or duplicate-effect conflict
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unprocessable:
+      description: Well-formed but semantically invalid request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    TooManyRequests:
+      description: Rate limit exceeded; exact policy pending REQ-020
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    InternalError:
+      description: Unexpected server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    UpstreamUnavailable:
+      description: Payment/email/database dependency unavailable
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+  schemas:
+    ObjectId:
+      type: string
+      pattern: '^[0-9a-fA-F]{24}$'
+      description: Domain MongoDB ObjectId represented as 24-character hex string.
+    AuthUserId:
+      type: string
+      minLength: 1
+      maxLength: 255
+      description: Opaque Better Auth adapter-defined user id.
+    Money:
+      type: string
+      pattern: '^[0-9]{1,10}\.[0-9]{2}$'
+      description: Decimal amount as string; persisted as BSON decimal128.
+    Role:
+      type: string
+      enum: [passenger, operator, admin]
+    ScheduleStatus:
+      type: string
+      enum: [scheduled, open, closed]
+    BookingState:
+      type: string
+      description: Exact lifecycle pending REQ-012; no cancellation/refund/waitlist states in MVP.
+      enum: [pending_payment, confirmed, failed, expired]
+    HoldState:
+      type: string
+      description: Future only; no active holds in MVP.
+      enum: [active, confirmed, expired, released, failed]
+    PaymentStatus:
+      type: string
+      enum: [initiated, succeeded, failed, timeout, canceled]
+    SuccessEnvelope:
+      type: object
+      required: [success, data]
+      properties:
+        success:
+          type: boolean
+          enum: [true]
+        data: {}
+        meta:
+          type: object
+          properties:
+            correlationId:
+              type: string
+              format: uuid
+            pagination:
+              $ref: '#/components/schemas/PaginationMeta'
+    PaginationMeta:
+      type: object
+      required: [page, limit, totalItems, totalPages, hasNext, hasPrevious]
+      properties:
+        page:
+          type: integer
+          minimum: 1
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+        totalItems:
+          type: integer
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 0
+        hasNext:
+          type: boolean
+        hasPrevious:
+          type: boolean
+    ErrorDetail:
+      type: object
+      required: [message]
+      properties:
+        field:
+          type: string
+        message:
+          type: string
+    ErrorBody:
+      type: object
+      required: [code, message, retryable, correlationId]
+      properties:
+        code:
+          type: string
+          example: INSUFFICIENT_AVAILABILITY
+        message:
+          type: string
+          example: Requested seats are no longer available.
+        retryable:
+          type: boolean
+        details:
+          type: array
+          items:
+            $ref: '#/components/schemas/ErrorDetail'
+        correlationId:
+          type: string
+          format: uuid
+    ErrorResponse:
+      type: object
+      required: [success, error]
+      properties:
+        success:
+          type: boolean
+          enum: [false]
+        error:
+          $ref: '#/components/schemas/ErrorBody'
+    OkResponse:
+      allOf:
+        - $ref: '#/components/schemas/SuccessEnvelope'
+        - type: object
+          properties:
+            data:
+              nullable: true
+              example: null
+
+    User:
+      type: object
+      required: [id, name, email, emailVerified, role, status, createdAt, updatedAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/AuthUserId'
+        name:
+          type: string
+          maxLength: 100
+        email:
+          type: string
+          format: email
+        emailVerified:
+          type: boolean
+        role:
+          $ref: '#/components/schemas/Role'
+        status:
+          type: string
+          enum: [active, disabled]
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    Session:
+      type: object
+      required: [user, expiresAt]
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
+        expiresAt:
+          type: string
+          format: date-time
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/Role'
+    UserResponse:
+      allOf:
+        - $ref: '#/components/schemas/SuccessEnvelope'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/User'
+    UserListResponse:
+      allOf:
+        - $ref: '#/components/schemas/SuccessEnvelope'
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/User'
+    SessionResponse:
+      allOf:
+        - $ref: '#/components/schemas/SuccessEnvelope'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/Session'
+    SessionNullableResponse:
+      allOf:
+        - $ref: '#/components/schemas/SuccessEnvelope'
+        - type: object
+          properties:
+            data:
+              nullable: true
+              allOf:
+                - $ref: '#/components/schemas/Session'
+
+    RegisterRequest:
+      type: object
+      required: [name, email, password]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+          format: password
+    LoginRequest:
+      type: object
+      required: [email, password]
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 1
+          maxLength: 128
+          format: password
+    ForgotPasswordRequest:
+      type: object
+      required: [email]
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          format: email
+    ResetPasswordRequest:
+      type: object
+      required: [token, newPassword]
+      additionalProperties: false
+      properties:
+        token:
+          type: string
+          minLength: 1
+          maxLength: 255
+        newPassword:
+          type: string
+          minLength: 8
+          maxLength: 128
+          format: password
+    UpdateProfileRequest:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        contact:
+          type: object
+          additionalProperties: false
+          properties:
+            phone:
+              type: string
+              maxLength: 30
+            email:
+              type: string
+              format: email
+    AdminUserCreateRequest:
+      type: object
+      required: [name, email, role]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        email:
+          type: string
+          format: email
+        role:
+          $ref: '#/components/schemas/Role'
+        status:
+          type: string
+          enum: [active, disabled]
+          default: active
+    AdminUserUpdateRequest:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        role:
+          $ref: '#/components/schemas/Role'
+        status:
+          type: string
+          enum: [active, disabled]
+
+    Station:
+      type: object
+      required: [id, name, code, active, createdAt, updatedAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/ObjectId'
+        name:
+          type: string
+          maxLength: 150
+        code:
+          type: string
+          maxLength: 50
+        active:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    StationResponse:
+      allOf:
+        - $ref: '#/components/schemas/SuccessEnvelope'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/Station'
+    StationListResponse:
+      allOf:
+        - $ref: '#/components/schemas/SuccessEnvelope'
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/Station'
+    StationCreateRequest:
+      type: object
+      required: [name, code]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 150
+        code:
+          type: string
+          minLength: 1
+          maxLength: 50
+        active:
+          type: boolean
+          default: true
+    StationUpdateRequest:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 150
+        code:
+          type: string
+          minLength: 1
+          maxLength: 50
+        active:
+          type: boolean
+
+    Train:
+      type: object
+      required: [id, number, active, createdAt, updatedAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/ObjectId'
+        number:
+          type: string
+          maxLength: 50
+        name:
+          type: string
+          maxLength: 150
+        active:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    TrainResponse:
+      allOf:
+        - $ref: '#/components/schemas/SuccessEnvelope'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/Train'
+    TrainListResponse:
+      allOf:
+        - $ref: '#/components/schemas/SuccessEnvelope'
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/Train'
+    TrainCreateRequest:
+      type: object
+      required: [number]
+      additionalProperties: false
+      properties:
+        number:
+          type: string
+          minLength: 1
+          maxLength: 50
+        name:
+          type: string
+          maxLength: 150
+        active:
+          type: boolean
+          default: true
+    TrainUpdateRequest:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        number:
+          type: string
+          minLength: 1
+          maxLength: 50
+        name:
+          type: string
+          maxLength: 150
+        active:
+          type: boolean
+
+    RouteStop:
+      type: object
+      required: [stationId, stopSequence, allowsBoarding, allowsAlighting]
+      properties:
+        stationId:
+          $ref: '#/components/schemas/ObjectId'
+        stopSequence:
+          type: integer
+          minimum: 1
+          maximum: 100
+        allowsBoarding:
+          type: boolean
+        allowsAlighting:
+          type: boolean
+    Route:
+      type: object
+      required: [id, code, originStationId, destinationStationId, active, stops, createdAt, updatedAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/ObjectId'
+        code:
+          type: string
+          maxLength: 50
+        name:
+          type: string
+          maxLength: 150
+        originStationId:
+          $ref: '#/components/schemas/ObjectId'
+        destinationStationId:
+          $ref: '#/components/schemas/ObjectId'
+        active:
+          type: boolean
+        stops:
+          type: array
+          minItems: 2
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/RouteStop'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    RouteResponse:
+      allOf:
+        - $ref: '#/components/schemas/SuccessEnvelope'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/Route'
+    RouteListResponse:
+      allOf:
+        - $ref: '#/components/schemas/SuccessEnvelope'
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/Route'
+    RouteCreateRequest:
+      type: object
+      required: [code, stops]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 50
+        name:
+          type: string
+          maxLength: 150
+        active:
+          type: boolean
+          default: true
+        stops:
+          type: array
+          minItems: 2
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/RouteStop'
+    RouteUpdateRequest:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 50
+        name:
+          type: string
+          maxLength: 150
+        active:
+          type: boolean
+        stops:
+          type: array
+          minItems: 2
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/RouteStop'
+
+    ScheduleStop:
+      type: object
+      required: [stationId, routeStopSequence, scheduleStopSequence]
+      properties:
+        stationId:
+          $ref: '#/components/schemas/ObjectId'
+        routeStopSequence:
+          type: integer
+          minimum: 1
+          maximum: 100
+        scheduleStopSequence:
+          type: integer
+          minimum: 1
+          maximum: 100
+        arrivalAtUtc:
+          type: string
+          format: date-time
+        departureAtUtc:
+          type: string
+          format: date-time
+    Schedule:
+      type: object
+      required: [id, trainId, routeId, serviceDate, departureAtUtc, capacity, status, stops, createdAt, updatedAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/ObjectId'
+        trainId:
+          $ref: '#/components/schemas/ObjectId'
+        routeId:
+          $ref: '#/components/schemas/ObjectId'
+        serviceDate:
+          type: string
+          format: date
+        departureAtUtc:
+          type: string
+          format: date-time
+        arrivalAtUtc:
+          type: string
+          format: date-time
+        capacity:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 100
+        status:
+          $ref: '#/components/schemas/ScheduleStatus'
+        stops:
+          type: array
+          minItems: 2
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/ScheduleStop'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    ScheduleResponse:
+      allOf:
+        - $ref: '#/components/schemas/SuccessEnvelope'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/Schedule'
+    ScheduleListResponse:
+      allOf:
+        - $ref: '#/components/schemas/SuccessEnvelope'
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/Schedule'
+    ScheduleCreateRequest:
+      type: object
+      required: [trainId, routeId, serviceDate, departureAtUtc, capacity, status, stops]
+      additionalProperties: false
+      properties:
+        trainId:
+          $ref: '#/components/schemas/ObjectId'
+        routeId:
+          $ref: '#/components/schemas/ObjectId'
+        serviceDate:
+          type: string
+          format: date
+        departureAtUtc:
+          type: string
+          format: date-time
+        arrivalAtUtc:
+          type: string
+          format: date-time
+        capacity:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 100
+        status:
+          $ref: '#/components/schemas/ScheduleStatus'
+        stops:
+          type: array
+          minItems: 2
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/ScheduleStop'
+    ScheduleUpdateRequest:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        serviceDate:
+          type: string
+          format: date
+        departureAtUtc:
+          type: string
+          format: date-time
+        arrivalAtUtc:
+          type: string
+          format: date-time
+        status:
+          $ref: '#/components/schemas/ScheduleStatus'
+        stops:
+          type: array
+          minItems: 2
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/ScheduleStop'
+
+    Journey:
+      type: object
+      required: [fromStopSequence, toStopSequence]
+      properties:
+        fromStopSequence:
+          type: integer
+          minimum: 1
+          maximum: 100
+        toStopSequence:
+          type: integer
+          minimum: 2
+          maximum: 100
+    Availability:
+      type: object
+      required: [scheduleId, inventoryUnitId, capacity, allocatedCount, heldCount, availableCount, status, readAt]
+      properties:
+        scheduleId:
+          $ref: '#/components/schemas/ObjectId'
+        inventoryUnitId:
+          $ref: '#/components/schemas/ObjectId'
+        journey:
+          $ref: '#/components/schemas/Journey'
+        capacity:
+          type: integer
+          minimum: 0
+          maximum: 100
+        allocatedCount:
+          type: integer
+          minimum: 0
+          maximum: 100
+        heldCount:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: Always 0 in MVP.
+        availableCount:
+          type: integer
+          minimum: 0
+          maximum: 100
+        status:
+          type: string
+          enum: [open, sold_out, closed]
+        readAt:
+          type: string
+          format: date-time
+    AvailabilityResponse:
+      allOf:
+        - $ref: '#/components/schemas/SuccessEnvelope'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/Availability'
+    SearchResult:
+      type: object
+      required: [schedule, availability]
+      properties:
+        schedule:
+          $ref: '#/components/schemas/Schedule'
+        availability:
+          $ref: '#/components/schemas/Availability'
+    SearchResponse:
+      allOf:
+        - $ref: '#/components/schemas/SuccessEnvelope'
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/SearchResult'
+
+    Passenger:
+      type: object
+      required: [passengerId, name]
+      description: Exact passenger fields are blocked by REQ-010.
+      properties:
+        passengerId:
+          $ref: '#/components/schemas/ObjectId'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 150
+        contact:
+          type: object
+          additionalProperties: false
+          properties:
+            email:
+              type: string
+              format: email
+            phone:
+              type: string
+              maxLength: 30
+        ticketReference:
+          type: string
+          maxLength: 100
+        seatLabel:
+          type: string
+          maxLength: 50
+          description: Conditional on physical seat approval.
+    Booking:
+      type: object
+      required: [id, reference, userId, scheduleId, inventoryUnitId, journey, quantity, state, totalAmount, currency, passengers, createdAt, updatedAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/ObjectId'
+        reference:
+          type: string
+          maxLength: 100
+        userId:
+          $ref: '#/components/schemas/AuthUserId'
+        scheduleId:
+          $ref: '#/components/schemas/ObjectId'
+        inventoryUnitId:
+          $ref: '#/components/schemas/ObjectId'
+        journey:
+          $ref: '#/components/schemas/Journey'
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 100
+        state:
+          $ref: '#/components/schemas/BookingState'
+        totalAmount:
+          $ref: '#/components/schemas/Money'
+        currency:
+          type: string
+          minLength: 3
+          maxLength: 3
+          example: BDT
+        passengers:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/Passenger'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    BookingResponse:
+      allOf:
+        - $ref: '#/components/schemas/SuccessEnvelope'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/Booking'
+    BookingListResponse:
+      allOf:
+        - $ref: '#/components/schemas/SuccessEnvelope'
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/Booking'
+    BookingCreateRequest:
+      type: object
+      required: [scheduleId, journey, quantity, passengers]
+      additionalProperties: false
+      properties:
+        scheduleId:
+          $ref: '#/components/schemas/ObjectId'
+        journey:
+          $ref: '#/components/schemas/Journey'
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 100
+        passengers:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/Passenger'
+        requestedSeatLabels:
+          type: array
+          maxItems: 100
+          items:
+            type: string
+            maxLength: 50
+          description: Conditional; accepted only if physical seat selection is approved.
+
+    Hold:
+      type: object
+      required: [id, userId, inventoryUnitId, journey, quantity, state, expiresAt, createdAt, updatedAt]
+      description: Future only; not MVP.
+      properties:
+        id:
+          $ref: '#/components/schemas/ObjectId'
+        userId:
+          $ref: '#/components/schemas/AuthUserId'
+        inventoryUnitId:
+          $ref: '#/components/schemas/ObjectId'
+        journey:
+          $ref: '#/components/schemas/Journey'
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 100
+        state:
+          $ref: '#/components/schemas/HoldState'
+        expiresAt:
+          type: string
+          format: date-time
+        confirmedBookingId:
+          $ref: '#/components/schemas/ObjectId'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    HoldResponse:
+      allOf:
+        - $ref: '#/components/schemas/SuccessEnvelope'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/Hold'
+    HoldListResponse:
+      allOf:
+        - $ref: '#/components/schemas/SuccessEnvelope'
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/Hold'
+    HoldCreateRequest:
+      type: object
+      required: [scheduleId, journey, quantity]
+      additionalProperties: false
+      properties:
+        scheduleId:
+          $ref: '#/components/schemas/ObjectId'
+        journey:
+          $ref: '#/components/schemas/Journey'
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 100
+    HoldConfirmRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        paymentId:
+          $ref: '#/components/schemas/ObjectId'
+    ReleaseRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        reasonCode:
+          type: string
+          maxLength: 50
+
+    Cancellation:
+      type: object
+      required: [id, bookingId, requestedBy, reasonCode, state, createdAt, updatedAt]
+      description: Future only; cancellation and refund are out of MVP.
+      properties:
+        id:
+          $ref: '#/components/schemas/ObjectId'
+        bookingId:
+          $ref: '#/components/schemas/ObjectId'
+        requestedBy:
+          $ref: '#/components/schemas/AuthUserId'
+        reasonCode:
+          type: string
+          maxLength: 50
+        state:
+          type: string
+          enum: [requested, approved, rejected, completed, failed]
+        refundId:
+          type: string
+          description: Future only; no refund behavior approved.
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    CancellationResponse:
+      allOf:
+        - $ref: '#/components/schemas/SuccessEnvelope'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/Cancellation'
+    CancellationCreateRequest:
+      type: object
+      required: [reasonCode]
+      additionalProperties: false
+      properties:
+        reasonCode:
+          type: string
+          minLength: 1
+          maxLength: 50
+
+    Payment:
+      type: object
+      required: [id, bookingId, amount, currency, status, methodType, createdAt, updatedAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/ObjectId'
+        bookingId:
+          $ref: '#/components/schemas/ObjectId'
+        amount:
+          $ref: '#/components/schemas/Money'
+        currency:
+          type: string
+          minLength: 3
+          maxLength: 3
+          example: BDT
+        status:
+          $ref: '#/components/schemas/PaymentStatus'
+        methodType:
+          type: string
+          maxLength: 50
+          example: sslcommerz
+        providerReference:
+          type: string
+          maxLength: 100
+          description: Safe provider reference only; no secrets or raw payloads.
+        tranId:
+          type: string
+          maxLength: 30
+        failureCode:
+          type: string
+          maxLength: 100
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        resolvedAt:
+          type: string
+          format: date-time
+    PaymentResponse:
+      allOf:
+        - $ref: '#/components/schemas/SuccessEnvelope'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/Payment'
+    PaymentListResponse:
+      allOf:
+        - $ref: '#/components/schemas/SuccessEnvelope'
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/Payment'
+    CheckoutRequest:
+      type: object
+      required: [method]
+      additionalProperties: false
+      properties:
+        method:
+          type: string
+          enum: [sslcommerz]
+        customer:
+          type: object
+          description: Optional only if REQ-004/REQ-010 confirm profile fields are sufficient.
+          additionalProperties: false
+          properties:
+            name:
+              type: string
+              maxLength: 50
+            email:
+              type: string
+              format: email
+            phone:
+              type: string
+              maxLength: 20
+    CheckoutSession:
+      type: object
+      required: [paymentId, bookingId, tranId, gatewayPageUrl, amount, currency]
+      properties:
+        paymentId:
+          $ref: '#/components/schemas/ObjectId'
+        bookingId:
+          $ref: '#/components/schemas/ObjectId'
+        tranId:
+          type: string
+          maxLength: 30
+        gatewayPageUrl:
+          type: string
+          format: uri
+        sessionKey:
+          type: string
+          maxLength: 50
+        amount:
+          $ref: '#/components/schemas/Money'
+        currency:
+          type: string
+          minLength: 3
+          maxLength: 3
+          example: BDT
+        expiresAt:
+          type: string
+          format: date-time
+    CheckoutResponse:
+      allOf:
+        - $ref: '#/components/schemas/SuccessEnvelope'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/CheckoutSession'
+    SslCommerzIpnPayload:
+      type: object
+      required: [tran_id, val_id, status, amount, currency, verify_sign, verify_key]
+      properties:
+        tran_id:
+          type: string
+          maxLength: 30
+        val_id:
+          type: string
+          maxLength: 50
+        status:
+          type: string
+          enum: [VALID, FAILED, CANCELLED, EXPIRED, UNATTEMPTED]
+        amount:
+          type: string
+          maxLength: 20
+        store_amount:
+          type: string
+          maxLength: 20
+        currency:
+          type: string
+          maxLength: 3
+        currency_type:
+          type: string
+          maxLength: 3
+        currency_amount:
+          type: string
+          maxLength: 20
+        bank_tran_id:
+          type: string
+          maxLength: 80
+        card_type:
+          type: string
+          maxLength: 50
+        card_no:
+          type: string
+          maxLength: 80
+          description: Provider-masked value only; never log or expose raw card data.
+        card_brand:
+          type: string
+          maxLength: 30
+        tran_date:
+          type: string
+          maxLength: 30
+        store_id:
+          type: string
+          maxLength: 30
+        verify_sign:
+          type: string
+          maxLength: 255
+        verify_key:
+          type: string
+          maxLength: 1000
+        risk_level:
+          type: integer
+          minimum: 0
+          maximum: 1
+        risk_title:
+          type: string
+          maxLength: 50
+        value_a:
+          type: string
+          maxLength: 255
+        value_b:
+          type: string
+          maxLength: 255
+        value_c:
+          type: string
+          maxLength: 255
+        value_d:
+          type: string
+          maxLength: 255
+
+    AuditEvent:
+      type: object
+      required: [id, actorId, actorRole, entityType, entityId, action, correlationId, createdAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/ObjectId'
+        actorId:
+          type: string
+          maxLength: 255
+        actorRole:
+          $ref: '#/components/schemas/Role'
+        entityType:
+          type: string
+          maxLength: 50
+        entityId:
+          type: string
+          maxLength: 100
+        action:
+          type: string
+          maxLength: 100
+        fromState:
+          type: string
+          maxLength: 50
+        toState:
+          type: string
+          maxLength: 50
+        correlationId:
+          type: string
+          format: uuid
+        safeMetadata:
+          type: object
+          description: No secrets or PII.
+        createdAt:
+          type: string
+          format: date-time
+    AuditEventListResponse:
+      allOf:
+        - $ref: '#/components/schemas/SuccessEnvelope'
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/AuditEvent'
+    EmailEvent:
+      type: object
+      required: [id, eventType, entityType, entityId, recipientReference, templateReference, status, attemptCount, createdAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/ObjectId'
+        eventType:
+          type: string
+          maxLength: 50
+        entityType:
+          type: string
+          maxLength: 50
+        entityId:
+          type: string
+          maxLength: 100
+        recipientReference:
+          type: string
+          maxLength: 255
+          description: Minimized PII; exact handling pending REQ-010/REQ-011.
+        templateReference:
+          type: string
+          maxLength: 100
+        status:
+          type: string
+          enum: [pending, sent, failed, ignored]
+        attemptCount:
+          type: integer
+          minimum: 0
+        lastErrorSafeCode:
+          type: string
+          maxLength: 100
+        createdAt:
+          type: string
+          format: date-time
+        lastAttemptAt:
+          type: string
+          format: date-time
+    EmailEventListResponse:
+      allOf:
+        - $ref: '#/components/schemas/SuccessEnvelope'
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/EmailEvent'

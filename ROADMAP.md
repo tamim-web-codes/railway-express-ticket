@@ -17,7 +17,7 @@ This roadmap tracks planned engineering stages for the project. Stages are execu
 | 2 | Requirements Clarification & Domain Modeling | In Progress | Stage initiated by request; approval required before Stage 3 |
 | 3 | Architecture & Technical Decisions | In Progress | Architecture docs/ADRs drafted; approval required before Stage 4 |
 | 4 | Project Scaffold & Tooling | Not Started | Approval required before Stage 5 |
-| 5 | Core Domain & Data Model Design | In Progress | Database design/ERD drafted; approval required before Stage 6 |
+| 5 | Core Domain & Data Model Design | In Progress | Database/API design docs drafted; approval required before Stage 6 |
 | 6 | MVP Implementation — Accounts & Access | Not Started | Approval required before Stage 7 |
 | 7 | MVP Implementation — Search & Inventory | Not Started | Approval required before Stage 8 |
 | 8 | MVP Implementation — Booking, Payment & Email | Not Started | Approval required before Stage 9 |
@@ -56,8 +56,16 @@ This roadmap tracks planned engineering stages for the project. Stages are execu
   - `docs/03-domain/BUSINESS-RULES.md` (draft created; pending approval)
   - `docs/requirements/MVP_SCOPE.md` (or equivalent confirmed requirements doc)
   - `docs/requirements/DOMAIN_MODEL.md`
-  - Updated `docs/requirements/OPEN_QUESTIONS.md`
-- **Approval gate**: Confirmed requirements and domain rules before architecture decisions.
+  - `docs/10-validation/USE-CASE-VALIDATION.md` (draft created; validation gap register pending approval)
+  - `docs/10-validation/ACCEPTANCE-CRITERIA.md` (draft created; Gherkin criteria pending approval)
+  - `docs/10-validation/REQUIREMENT-TRACEABILITY.md` (draft created; traceability matrix pending approval)
+  - `docs/11-planning/EPICS.md` (draft created; planning baseline pending approval)
+  - `docs/11-planning/PRODUCT-BACKLOG.md` (draft created; backlog pending approval)
+  - `docs/11-planning/TASK-BREAKDOWN.md` (draft created; task plan pending approval)
+  - `docs/11-planning/SPRINT-PLAN.md` (draft created; capacity-neutral sequence pending approval)
+  - `docs/11-planning/DELIVERY-ROADMAP.md` (draft created; milestone baseline pending approval)
+  - Updated `docs/requirements/OPEN_QUESTIONS.md` including `PLAN-OPEN-001..006`
+- **Approval gate**: Confirmed requirements and domain rules before architecture decisions. Validation criteria and gap register (`VG-*`, `VAL-OPEN-*`) must be approved before being used as a release test baseline. Planning drafts (`EPIC-*`, `PBS-*`, `TASK-*`, `SPR-*`, `MS-*`) are candidate baselines only; `VG-001` and `PLAN-OPEN-001..006` must be resolved before execution commitments. No stage transition is implied by their creation.
 
 ## Stage 3 — Architecture & Technical Decisions
 
@@ -95,8 +103,9 @@ This roadmap tracks planned engineering stages for the project. Stages are execu
 
 ## Stage 5 — Core Domain & Data Model Design
 
-- **Status**: In Progress (database design and ERD drafted; approval pending)
+- **Status**: In Progress — MongoDB database design and API contracts drafted; approval pending
 - **Goal**: Design the data model and core domain contracts for safe booking operations.
+- **Current deliverables**: MongoDB collection design, ERD, indexing strategy, transaction strategy, REST API specification, and OpenAPI draft created; no schemas, migrations, indexes, endpoints, or database operations implemented.
 - **Key tasks**:
   - Design schema/entities for users, roles, trains/schedules, seat inventory, bookings, payments, and email/audit events as needed.
   - Define booking/payment state machine and integrity constraints.
@@ -105,9 +114,13 @@ This roadmap tracks planned engineering stages for the project. Stages are execu
 - **Deliverables**:
   - `docs/05-database/DATABASE-DESIGN.md` (draft created; pending approval)
   - `docs/05-database/ERD.md` (draft created; pending approval)
+  - `docs/05-database/INDEXING-STRATEGY.md` (draft created; pending approval)
+  - `docs/05-database/TRANSACTION-STRATEGY.md` (draft created; pending approval)
+  - `docs/06-api/API-SPECIFICATION.md` (draft created; pending approval)
+  - `docs/06-api/OPENAPI.yaml` (draft created; structural checks passed, full parser validation pending; pending approval)
   - Booking/payment state transition documentation
   - Migration/seed plan
-- **Approval gate**: Domain/data model approved before implementation.
+- **Approval gate**: Domain/data model and API contracts approved before implementation; SSLCommerz, holds, cancellation, and refund behavior require explicit scope/ADR approval.
 
 ## Stage 6 — MVP Implementation — Accounts & Access
 
@@ -166,6 +179,7 @@ This roadmap tracks planned engineering stages for the project. Stages are execu
   - Add logging/monitoring/error tracking appropriate for MVP.
   - Run concurrency/race-condition tests for booking integrity.
   - Document known limitations and risk mitigations.
+  - Use `docs/10-validation/` as the candidate criteria and traceability source only after `VG-*` and `VAL-OPEN-*` approval.
 - **Deliverables**:
   - Test reports/coverage for critical paths
   - Security hardening checklist/results
@@ -190,9 +204,25 @@ This roadmap tracks planned engineering stages for the project. Stages are execu
 
 ---
 
+## Planning Deliverables (Draft — Not Approved)
+
+| Document | Status | Approval gate |
+|---|---|---|
+| `docs/11-planning/EPICS.md` | Draft | Owner approval of epic decomposition, MoSCoW, and gate model |
+| `docs/11-planning/PRODUCT-BACKLOG.md` | Draft | Owner approval of PBS IDs, links, points, and Definition of Ready/Done |
+| `docs/11-planning/TASK-BREAKDOWN.md` | Draft | Owner approval of task split, subtasks, critical path, and risk register |
+| `docs/11-planning/SPRINT-PLAN.md` | Draft | Owner approval plus `PLAN-OPEN-001` for capacity and `PLAN-OPEN-005` for solo sequencing |
+| `docs/11-planning/DELIVERY-ROADMAP.md` | Draft | Owner approval plus `PLAN-OPEN-006` for milestone evidence format |
+
+Planning approval is a gate before feature execution. No roadmap stage status has been changed by these drafts.
+
+---
+
 ## Cross-Cutting Constraints
 
 - No major technical decisions without trade-off analysis and approval.
 - No invented business requirements; unknowns recorded in `docs/requirements/OPEN_QUESTIONS.md`.
 - No package installation or application code before approved stages.
+- API contracts are documentation-only until approved; SSLCommerz, holds, cancellation, and refund behavior require explicit scope/ADR decisions before implementation.
+- Planning documents are candidates until approved; no sprint point total is a commitment without actual capacity (`PLAN-OPEN-001`).
 - Security, booking accuracy, concurrency safety, maintainability, and scalability are mandatory considerations at every stage.
